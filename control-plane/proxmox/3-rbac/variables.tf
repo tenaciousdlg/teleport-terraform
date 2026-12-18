@@ -220,19 +220,8 @@ variable "estate_agents" {
 #     remaining external one is saml_entity_descriptor, which is
 #     public IdP metadata rather than a secret.
 
-variable "terraform_bot_public_key" {
-  # PUBLIC half of the bound keypair the Terraform provider's bot joins with, in
-  # SSH authorized_keys format. Not a secret -- it lives in the repo on purpose,
-  # because pre-registering it is what removes the registration secret from the
-  # bootstrap path entirely.
-  #
-  # Workstation-specific. Regenerate with:
-  #   tbot keypair create --proxy-server=teleport.chrisdlg.com:443 \
-  #     --storage=file:///Users/dlg/.tbot/teleport-terraform
-  description = "Public key pre-registered on the terraform-local bound_keypair token."
-  type        = string
-  default     = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPpqp8Sg8zH7jca/mZoOvyeTQh/C6VR72c1/KCdlkamK"
-}
+# REMOVED 2026-12-17: variable "terraform_bot_public_key". The keys are
+# local.terraform_bot_keys in terraform-bot.tf, one per workstation.
 
 variable "local_model_client_public_key" {
   # A PUBLIC key. Generated on the workstation; see local-models.tf.

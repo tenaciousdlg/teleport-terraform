@@ -78,7 +78,7 @@ resource "kubectl_manifest" "token_terraform" {
           # changes. Recover a lost public key by re-running the command
           # WITHOUT --overwrite, which reprints the existing one. When
           # initial_public_key is set, registration_secret is ignored.
-          initial_public_key = var.terraform_bot_public_key
+          initial_public_key = local.terraform_bot_keys["terraform-local"]
         }
         recovery = {
           # Each tfenv re-cert after identity expiry (1h TTL) consumes one
@@ -89,6 +89,63 @@ resource "kubectl_manifest" "token_terraform" {
           # (2026-09-27). This bot lives on the workstation, which is reset far
           # more often than any server here, and every `tbot keypair create`
           # re-run or Mac rebuild burns one. Higher churn, so a higher ceiling.
+          limit = 30
+          mode  = "standard"
+        }
+      }
+    }
+  })
+  depends_on = [kubectl_manifest.bot_terraform]
+}
+
+# ── One bot, one token PER WORKSTATION (2026-12-17) ──────────────────────────
+#
+# A bound_keypair token binds exactly one key ("the public key is permanently
+# bound to the token", bound-keypair concepts doc), and two laptops cannot
+# share one bot's storage: join-state verification would see two sequence
+# counters and lock the bot. The Machine ID architecture doc allows the other
+# shape: "multiple tbot clients can join with a single Bot user". So each
+# workstation gets its own token naming the same bot, and both get the same
+# roles because the roles live on the bot.
+#
+# THE KEYS ARE IN THE REPO, NOT IN TFVARS. Until 2026-12-17 the key came from
+# var.terraform_bot_public_key in each laptop's gitignored heronwright.tfvars,
+# so an apply from one laptop rewrote the token to that laptop's key and cut
+# off the other. That happened on 2026-12-07. Public keys are not secrets, so
+# both laptops now plan from the same values.
+#
+# Add a workstation: `tbot keypair create --proxy-server
+# teleport.heronwright.com:443 --storage file:///Users/dlg/.tbot/<dir>` on it,
+# add its public half below and a token resource, and point its
+# ~/.config/tbot/heronwright-terraform.yaml at that token and storage dir.
+locals {
+  terraform_bot_keys = {
+    # M5 Pro. Live since the 2026-12-07 re-key [inferred: not the Air].
+    "terraform-local" = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAomQ38Xw3VYXxgd69Rdp/vkDHW6IGBUw90Z4SvtO0si"
+    # M5 Air, storage ~/.tbot/heronwright-terraform-air. Replaces ...5AnlsiSv,
+    # whose private half was exposed in a transcript on 2026-12-17.
+    "terraform-local-air" = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILpiZ9iy8VKL2iGAEnafdnNw8AdWQceIMGY4R8OY6+OD"
+  }
+}
+
+resource "kubectl_manifest" "token_terraform_air" {
+  yaml_body = yamlencode({
+    apiVersion = "resources.teleport.dev/v2"
+    kind       = "TeleportProvisionToken"
+    metadata = {
+      name      = "terraform-local-air"
+      namespace = data.kubernetes_namespace.teleport_cluster.metadata[0].name
+    }
+    spec = {
+      roles       = ["Bot"]
+      bot_name    = "terraform-local"
+      join_method = "bound_keypair"
+      bound_keypair = {
+        onboarding = {
+          initial_public_key = local.terraform_bot_keys["terraform-local-air"]
+        }
+        # Same sizing and reasoning as token_terraform above.
+        recovery = {
           limit = 30
           mode  = "standard"
         }

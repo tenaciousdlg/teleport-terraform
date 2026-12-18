@@ -1,5 +1,5 @@
-output "token_name" {
-  value = module.internal_app.token_name
+output "node_name" {
+  value = module.internal_app.node_name
 }
 
 output "read_public_key_command" {
