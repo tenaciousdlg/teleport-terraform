@@ -5,8 +5,7 @@
 #
 # What gets created:
 #   Teleport resources (via operator CRDs):
-#     - TeleportRoleV7:         slack-access-plugin
-#     - TeleportBot:            slack-plugin (Machine ID)
+#     - TeleportBot:            slack-plugin (Machine ID, preset role access-plugin)
 #     - TeleportProvisionToken: tbot-slack-plugin (kubernetes join — no stored secrets)
 #
 #   Kubernetes resources:
@@ -21,46 +20,16 @@
 # TELEPORT RBAC: plugin role + Machine ID bot
 ##################################################################################
 
-resource "kubectl_manifest" "role_slack_access_plugin" {
-  yaml_body = yamlencode({
-    apiVersion = "resources.teleport.dev/v1"
-    kind       = "TeleportRoleV7"
-    metadata = {
-      name      = "slack-access-plugin"
-      namespace = data.kubernetes_namespace.teleport_cluster.metadata[0].name
-    }
-    spec = {
-      allow = {
-        # The first three are the classic set. The last two were added
-        # 2026-09-21 because the plugin ASKED for them, by name, on startup:
-        #
-        #   WARN Failed to watch access_monitoring_rule events. Allow
-        #        access_monitoring_rule read permissions in the plugin role.
-        #   WARN Slack bot does not have permissions to list access lists.
-        #        Please add access_list read and list permissions...
-        #
-        # Both matter on this cluster rather than being cosmetic: approval is
-        # AMR-driven (see 3-rbac/amr.tf, which auto-approves dlg's editor
-        # requests), and nearly every grant here comes through an access list.
-        # Without these the plugin runs but cannot follow the routing rules or
-        # send access-list review reminders -- it would look healthy and be
-        # half-blind, which is the failure mode this estate keeps hitting.
-        rules = [
-          { resources = ["access_request"], verbs = ["list", "read", "update"] },
-          { resources = ["user"], verbs = ["list", "read"] },
-          { resources = ["role"], verbs = ["list", "read"] },
-          { resources = ["access_monitoring_rule"], verbs = ["list", "read"] },
-          { resources = ["access_list"], verbs = ["list", "read"] },
-        ]
-      }
-    }
-  })
-}
+# No role of our own (removed 2026-12-19). The hand-written
+# slack-access-plugin role, built up rule by rule as the plugin asked for
+# access_monitoring_rule and access_list on 2026-09-21, never got
+# access_plugin_data, which the plugin later started writing for access-list
+# reminders. The bot now holds the preset `access-plugin` role (below), which
+# carries all of those plus user_login_state and preview_as_roles.
 
 # TeleportBot replaces the static TeleportUser. The operator creates the bot
 # in Teleport. The plugin authenticates as this bot via tbot (kubernetes join).
 resource "kubectl_manifest" "bot_slack_plugin" {
-  depends_on = [kubectl_manifest.role_slack_access_plugin]
   yaml_body = yamlencode({
     apiVersion = "resources.teleport.dev/v1"
     kind       = "TeleportBotV1"
@@ -69,7 +38,15 @@ resource "kubectl_manifest" "bot_slack_plugin" {
       namespace = data.kubernetes_namespace.teleport_cluster.metadata[0].name
     }
     spec = {
-      roles = ["slack-access-plugin"]
+      # The PRESET `access-plugin` role, as Teleport's Slack guide prescribes
+      # ("The required permissions for the plugin are configured in the preset
+      # `access-plugin` role", ssh-approval-slack.md). Switched 2026-12-19 from
+      # the hand-written slack-access-plugin role, which lacked
+      # access_plugin_data: every access-list reminder failed with `access
+      # denied ... "update" on "access_plugin_data"` (30 in the pod log, lists
+      # homelab and visiting-ses). The preset tracks the plugin's needs across
+      # upgrades; a copy does not. Assigned only, never edited.
+      roles = ["access-plugin"]
     }
   })
 }
